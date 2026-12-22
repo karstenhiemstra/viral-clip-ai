@@ -197,6 +197,7 @@ export interface Clip {
   words?: [number, number, string][];
   segments?: [number, number][];
   emphasis_words?: string[];
+  banner_phrases?: string[];
   signals?: Record<string, unknown>;
   score_breakdown?: Record<string, unknown>;
   render_meta?: Record<string, unknown>;

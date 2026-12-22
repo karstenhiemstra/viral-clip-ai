@@ -8,6 +8,13 @@ The look is the CapCut template the user chose (the reference screenshot is the 
   word to word in sync with the speech; the text on it stays white with its black outline;
 * no other colours, no pop/scale animation.
 
+The "keyword_banner" preset keeps those word-synced captions and adds a second, separate overlay: a short
+quotable phrase from the clip (chosen by the AI, see ``app.ai.evaluator``/``Clip.banner_phrases``), shown
+big and centred mid-frame for a moment, after the viral "podcast clip" reference style (e.g. a clip of
+Forrest Galante on orcas): bold white UPPERCASE, black outline, with its last word underlined by a short,
+rounded, coloured highlighter bar - the "payoff word" of the phrase. It never overlaps the running
+captions in time or on-screen, and never stacks two banners at once (``banner_events``).
+
 libass cannot draw a box behind one word of a line, so every word is its own event, placed with the
 font's advance widths (``assets/fonts/Poppins-ExtraBold.metrics.json``), and the box is a vector drawing
 at exactly that place - text and box always line up.
@@ -86,6 +93,20 @@ LABEL = CaptionStyle(
 PRESETS: dict[str, CaptionStyle] = {"capcut": CAPCUT, "label": LABEL}
 # Clips and settings from before the CapCut style: they now get the CapCut style too.
 LEGACY_PRESETS = ("dynamic", "bold_white", "minimal")
+# "keyword_banner" is not a distinct caption style: it renders the normal CapCut captions (see get_style's
+# fallback below) plus the banner overlay built by ``banner_events``.
+KEYWORD_BANNER = "keyword_banner"
+
+# Banner overlay (keyword_banner preset): bigger than the running captions, mid-frame, with a coloured
+# highlighter bar under its last ("payoff") word.
+BANNER_FONT = CAPCUT.font
+BANNER_METRICS = CAPCUT.metrics
+BANNER_SIZE = 150
+BANNER_COLOR = "#FF3B30"  # highlighter-bar accent colour
+BANNER_Y = 0.46  # vertical centre, fraction of frame height - above the running captions (0.76)
+BANNER_MAX_LINE_WIDTH = 0.86
+BANNER_HOLD_SECONDS = 1.1  # minimum time a banner stays on screen, even for a very short phrase
+BANNER_GAP_SECONDS = 0.15  # never two banners back-to-back with no breathing room
 
 
 def get_style(preset: str | None) -> CaptionStyle | None:
@@ -198,12 +219,91 @@ def _font(style: CaptionStyle) -> _Font:
     return _Font(em, m["cap_height"] / upm * em, shift, m["advances"], m["default_advance"], upm)
 
 
-def _box(x: float, y: float, w: float, h: float, r: float) -> str:
-    """Rounded rectangle as an ASS vector drawing at top-left (x, y)."""
+def _box(x: float, y: float, w: float, h: float, r: float, color: str | None = None) -> str:
+    """Rounded rectangle as an ASS vector drawing at top-left (x, y). ``color`` overrides the Style's own
+    fill colour for this one event (e.g. the banner's highlighter bar, drawn with the "Box" style)."""
     w, h, r = round(w), round(h), round(min(r, w / 2, h / 2))
     path = (f"m {r} 0 l {w - r} 0 b {w} 0 {w} 0 {w} {r} l {w} {h - r} b {w} {h} {w} {h} {w - r} {h} "
             f"l {r} {h} b 0 {h} 0 {h} 0 {h - r} l 0 {r} b 0 0 0 0 {r} 0")
-    return f"{{\\an7\\pos({round(x)},{round(y)})\\bord0\\shad0\\p1}}{path}{{\\p0}}"
+    override = f"\\1c{_ass_fill(color)}" if color else ""
+    return f"{{\\an7\\pos({round(x)},{round(y)}){override}\\bord0\\shad0\\p1}}{path}{{\\p0}}"
+
+
+def _ass_fill(hex_rgb: str) -> str:
+    """'#RRGGBB' -> '&HBBGGRR&', for a \\1c (primary/fill colour) override tag."""
+    h = hex_rgb.lstrip("#")
+    r, g, b = h[0:2], h[2:4], h[4:6]
+    return f"&H{b}{g}{r}&".upper()
+
+
+_WORD_RE = re.compile(r"[^\w]+", re.UNICODE)
+
+
+def _norm_token(text: str) -> str:
+    return _WORD_RE.sub("", text).lower()
+
+
+def _find_phrase(words: list[CaptionWord], phrase: str) -> list[CaptionWord] | None:
+    """The first contiguous span of ``words`` whose text matches ``phrase`` word-for-word (punctuation and
+    case ignored); None if the AI's phrase is not an exact quote from the clip (it is then skipped, never
+    guessed or force-fit - a banner with invented words is worse than no banner)."""
+    tokens = [t for t in (_norm_token(w) for w in phrase.split()) if t]
+    if not tokens:
+        return None
+    hay = [_norm_token(w.text) for w in words]
+    n = len(tokens)
+    for i in range(len(words) - n + 1):
+        if hay[i : i + n] == tokens:
+            return words[i : i + n]
+    return None
+
+
+def banner_events(words: list[CaptionWord], phrases: list[str], y: int) -> list[str]:
+    """ASS events for the keyword-banner overlay: each phrase in ``phrases`` that can be matched verbatim
+    against ``words`` (clip-time captions words) is shown, big and centred, for a moment around when it is
+    actually spoken, with its last word underlined by a coloured highlighter bar. Phrases are shown in the
+    order they occur in the clip and never overlap each other."""
+    style = CaptionStyle(
+        name="banner", font=BANNER_FONT, metrics=BANNER_METRICS, size=BANNER_SIZE, color=CAPCUT.color,
+        outline_color=CAPCUT.outline_color, outline=CAPCUT.outline + 1, shadow=CAPCUT.shadow,
+        shadow_color=CAPCUT.shadow_color, shadow_alpha=CAPCUT.shadow_alpha, box_color=BANNER_COLOR,
+        box_pad_x=0, box_height=1, box_radius=0, uppercase=True, max_words=6, max_chars=40,
+        max_line_width=BANNER_MAX_LINE_WIDTH, word_gap=CAPCUT.word_gap, line_gap=22, y=y / PLAY_H,
+    )
+    font = _font(style)
+    matches: list[tuple[list[CaptionWord], str]] = []
+    for phrase in phrases:
+        span = _find_phrase(words, phrase)
+        if span:
+            matches.append((span, phrase))
+    matches.sort(key=lambda m: m[0][0].start)
+
+    events: list[str] = []
+    busy_until = -1.0
+    for span, _phrase in matches:
+        start = max(span[0].start, busy_until + BANNER_GAP_SECONDS)
+        natural_end = max(span[-1].end, span[0].start + BANNER_HOLD_SECONDS)
+        if start >= natural_end:
+            continue
+        end = start + max(natural_end - span[0].start, BANNER_HOLD_SECONDS)
+        busy_until = end
+        texts = [_display_text(w, style) for w in span]
+        places = _layout(texts, style, font, y)
+        for i, (txt, (cx, cy, width, scale)) in enumerate(zip(texts, places, strict=True)):
+            if not txt:
+                continue
+            fs = f"\\fscx{round(scale * 100)}\\fscy{round(scale * 100)}" if scale < 1 else ""
+            pos_y = cy + font.cap_shift * scale
+            events.append(f"Dialogue: 3,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{{\\an5\\pos({cx:.1f},{pos_y:.1f}){fs}}}{_escape(txt)}")
+            if i == len(span) - 1:  # the payoff word: a short highlighter stroke under it, like the reference
+                bar_h = max(8, font.cap * 0.13 * scale)
+                bar_y = cy + font.cap * (0.58 * scale) + style.outline
+                bar_w = width + 0.12 * font.em * scale
+                events.append(
+                    f"Dialogue: 2,{_ts(start)},{_ts(end)},Box,,0,0,0,,"
+                    f"{_box(cx - bar_w / 2, bar_y, bar_w, bar_h, bar_h / 2, color=BANNER_COLOR)}"
+                )
+    return events
 
 
 def _layout(texts: list[str], style: CaptionStyle, font: _Font, y: int) -> list[tuple[float, float, float, float]]:
@@ -270,10 +370,13 @@ def build_ass(
     title_duration: float = 2.8,
     groups: list[list[CaptionWord]] | None = None,
     title_y: int | None = None,
+    banner_phrases: list[str] | None = None,
 ) -> str:
     """ASS subtitles in the CapCut style. ``groups`` (from ``cues_to_groups``): captions edited by the user,
     shown exactly at their own times; otherwise ``words`` are grouped automatically. ``emphasis`` is accepted
-    for compatibility; the template has no extra word colours."""
+    for compatibility; the template has no extra word colours. ``banner_phrases``: with ``preset ==
+    "keyword_banner"``, short verbatim quotes from the clip to also show as a big mid-frame banner (see
+    ``banner_events``); ignored for every other preset."""
     style = get_style(preset) or CAPCUT
     font = _font(style)
     shadow = ass_color(style.shadow_color, style.shadow_alpha)
@@ -326,6 +429,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         ty = int(PLAY_H * 0.16) if title_y is None else title_y
         tpos = f"{{\\an5\\pos({PLAY_W // 2},{ty})\\fad(120,200)}}"
         events.append(f"Dialogue: 2,{_ts(0)},{_ts(title_duration)},Title,,0,0,0,,{tpos}{_escape(title[:70])}")
+    if preset == KEYWORD_BANNER and banner_phrases and words:
+        events += banner_events(words, banner_phrases, int(PLAY_H * BANNER_Y))
     return header + "\n".join(events) + "\n"
 
 

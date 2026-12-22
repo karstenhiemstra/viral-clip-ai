@@ -155,6 +155,7 @@ def clip_out(c: Clip, detail: bool = False) -> dict[str, Any]:
             words=c.words or [],
             segments=c.segments or [],
             emphasis_words=c.emphasis_words or [],
+            banner_phrases=c.banner_phrases or [],
             signals=c.signals or {},
             score_breakdown=c.score_breakdown or {},
             render_meta=c.render_meta or {},

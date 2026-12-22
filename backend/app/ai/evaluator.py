@@ -164,6 +164,7 @@ def sanitize_evaluation(ev: dict[str, Any], c: Candidate, n_sentences: int) -> d
         "first_seconds": str(ev.get("first_seconds", ""))[:300].strip(),
         "viewer_reaction": str(ev.get("viewer_reaction", ""))[:300].strip(),
         "emphasis_words": [str(w)[:40] for w in (ev.get("emphasis_words") or [])][:6],
+        "banner_phrases": [str(p)[:80] for p in (ev.get("banner_phrases") or []) if str(p).strip()][:3],
         "mode": "llm",
     }
 
@@ -210,7 +211,19 @@ def heuristic_packaging(ctx: VideoContext, words: list, feats: dict[str, float],
         "first_seconds": first[:200],
         "why": why + ".",
         "emphasis_words": [w.text.strip(".,!?") for w in words if _is_emphasis(w.norm)][:6],
+        "banner_phrases": heuristic_banner_phrases(words),
     }
+
+
+def heuristic_banner_phrases(words: list) -> list[str]:
+    """Without an AI key: a short phrase (2-5 words) around the strongest emphasis word, verbatim, so it
+    still matches back to the clip's words for the keyword-banner overlay. Empty if nothing stands out."""
+    idx = next((i for i, w in enumerate(words) if _is_emphasis(w.norm)), None)
+    if idx is None:
+        return []
+    lo, hi = max(0, idx - 2), min(len(words), idx + 3)
+    phrase = " ".join(w.text.strip(".,!?;:…") for w in words[lo:hi]).strip()
+    return [phrase] if len(phrase.split()) >= 2 else []
 
 
 def heuristic_evaluation(ctx: VideoContext, c: Candidate) -> dict[str, Any]:

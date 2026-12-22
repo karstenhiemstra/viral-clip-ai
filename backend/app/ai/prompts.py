@@ -185,6 +185,13 @@ Packaging, written in the requested output language:
   why: one or two sentences on why this clip has (or lacks) potential, naming the concrete hook and payoff.
   hook_line: the exact opening words of the edited clip.
   emphasis_words: up to 6 words from the clip that deserve visual emphasis in the captions.
+  banner_phrases: 0-3 short, highly quotable phrases (2-6 words each) for an on-screen "keyword banner" -
+    a big callout shown mid-clip, like a viral clipper would highlight the single punchiest line (e.g. a
+    bold claim, a punchline, a surprising fact). Each phrase MUST be copied EXACTLY, word for word, from
+    the clip's own transcript text above (not from CONTEXT, not paraphrased, not reordered) so it can be
+    matched back to its spoken words; if nothing in the clip is punchy enough for a banner, return an
+    empty list rather than forcing one. Prefer the clip's single strongest line; add a second or third
+    only if genuinely distinct and equally quotable.
 
 Never promise that a clip will go viral; you estimate potential. Return JSON that matches the schema, one evaluation per candidate id, and nothing else."""
 
@@ -220,10 +227,12 @@ def _evaluation_schema() -> dict[str, Any]:
                         "why": {"type": "string"},
                         "hook_line": {"type": "string"},
                         "emphasis_words": {"type": "array", "items": {"type": "string"}},
+                        "banner_phrases": {"type": "array", "items": {"type": "string"}},
                     },
                     "required": [
                         "id", "first_seconds", "viewer_reaction", "scores", "flags", "verdict", "start_sentence",
                         "end_sentence", "hook_sentence", "climax_sentence", "reaction_sentence", "category", "title", "why", "hook_line", "emphasis_words",
+                        "banner_phrases",
                     ],
                     "additionalProperties": False,
                 },

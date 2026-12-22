@@ -165,12 +165,27 @@ function PresetPreview({ preset, active, onClick }: { preset: string; active: bo
         IK HEB <span className="rounded-[2px] bg-[#28A7F0] px-[3px] py-px">ALLES</span>
       </span>
     ),
+    keyword_banner: (
+      <span className={cx("text-[11px] font-extrabold tracking-tight text-white", outline)}>
+        IK HEB <span className="rounded-[2px] bg-[#28A7F0] px-[3px] py-px">ALLES</span>
+      </span>
+    ),
     none: <span className="text-[10px] text-white/60">geen captions</span>,
   }[preset];
   return (
     <button type="button" onClick={onClick} className={cx("space-y-2 rounded-xl border p-2 text-left transition", active ? "border-fire/60 bg-fire/5" : "border-line hover:border-line-2")}>
       <div className="relative flex aspect-[9/16] items-end justify-center overflow-hidden rounded-lg bg-gradient-to-br from-[#3a2f52] via-[#1e2a3d] to-[#122018] pb-[30%]">
         <div className="absolute top-[18%] left-1/2 size-10 -translate-x-1/2 rounded-full bg-[#d9b59b]/70" />
+        {preset === "keyword_banner" && (
+          <span className={cx("absolute top-[46%] left-1/2 -translate-x-1/2 -translate-y-1/2 text-center text-[13px] font-extrabold tracking-tight text-white", outline)}>
+            DOESN&apos;T REALLY
+            <br />
+            <span className="relative">
+              CARE
+              <span className="absolute inset-x-[-6%] -bottom-1 h-[3px] rounded-full bg-[#FF3B30]" />
+            </span>
+          </span>
+        )}
         {text}
       </div>
       <p className="text-[11px] font-medium text-ink-2">{PRESET_LABELS[preset]}</p>

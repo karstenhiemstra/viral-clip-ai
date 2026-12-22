@@ -241,6 +241,9 @@ class Clip(Base):
     category: Mapped[str | None] = mapped_column(String(32), index=True)
     tags: Mapped[list[str]] = mapped_column(JSONType, default=list)
     emphasis_words: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Up to 3 short, verbatim quotes from the clip for the "keyword_banner" caption preset (see
+    # app.video.captions.banner_events); empty for clips analysed before this field, or in heuristic mode.
+    banner_phrases: Mapped[list[str]] = mapped_column(JSONType, default=list)
     flags: Mapped[list[str]] = mapped_column(JSONType, default=list)
 
     viral_score: Mapped[float] = mapped_column(Float, index=True)
