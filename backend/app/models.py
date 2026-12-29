@@ -430,6 +430,25 @@ class SourcedFootage(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
+class ReferenceStyle(Base):
+    """A reference video's extracted editing style (app.video.style_analysis): the measured
+    ``StyleProfile`` plus the numeric render parameters derived from it, stored once so later generations
+    can reuse the same style without re-analyzing the reference. ``source_video_id`` links back to the
+    uploaded reference when there is one (null if the reference was analyzed in place without being kept
+    as a ``Video`` row)."""
+
+    __tablename__ = "reference_styles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default="")  # user-given label, e.g. "Odd Dude style"
+    source_video_id: Mapped[int | None] = mapped_column(ForeignKey("videos.id", ondelete="SET NULL"), index=True)
+    source_filename: Mapped[str] = mapped_column(String(300), default="")
+    profile: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # StyleProfile.to_dict()
+    render_params: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # style_analysis.to_render_params()
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class Edit(Base):
     """An Auto Edit: a short edit made locally (ffmpeg) from a prompt and the user's own footage."""
 
