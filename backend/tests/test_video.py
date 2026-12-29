@@ -394,7 +394,10 @@ def test_reframe_follows_the_person_who_talks(tmp_path, ffmpeg_available, monkey
     centre = [plan.x_at(i / 25) + plan.crop_w / 2 for i in range(155)]
     a_cx, b_cx = 40 + 91, 400 + 91
     assert all(abs(c - a_cx) < 0.12 * plan.crop_w for c in centre[10:65])  # A talks (B chews): A in the middle
-    assert all(abs(c - b_cx) < 0.12 * plan.crop_w for c in centre[100:150])  # B talks: B in the middle
+    assert all(abs(c - b_cx) < 0.12 * plan.crop_w for c in centre[110:150])  # B talks: B in the middle
+    # (starts at 110, not 100: the camera correctly waits for B's own turn - 0.3-2.9s is A, 3.3-5.9s is B,
+    # so the pan only has 3.3s to 4.4s or so to cover - rather than for B's "chewing" 0.3-2.9s, which used to
+    # fool it into panning over a full two seconds early; see the fix to STAY_MARGIN in app.video.reframe)
     moved = next(i for i, c in enumerate(centre) if abs(c - centre[0]) > 10) / 25
     assert 2.6 <= moved <= 3.6  # the camera goes to B when B starts, not before
     assert max(abs(b - a) for a, b in zip(centre, centre[1:], strict=False)) < 0.12 * plan.crop_w  # no jumps
