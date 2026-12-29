@@ -49,6 +49,12 @@ class FakeLLM:
             return LLMResult({"evaluations": evals}, usage)
         if schema_name == "health":
             return LLMResult({"ok": True}, usage)
+        if schema_name == "footage_queries":
+            queries = []
+            for m in re.finditer(r"\[(\d+)\] (.*)", user):
+                idx, text = int(m.group(1)), m.group(2)
+                queries.append({"id": idx, "query": f"stock footage {text.split()[0].lower()}"})
+            return LLMResult({"queries": queries}, usage)
         return LLMResult({}, usage)
 
     def embed(self, texts):
