@@ -45,6 +45,10 @@ ANALYSIS_FPS = 25.0  # lip motion follows syllables (4-6 Hz) and audio/video can
 ANALYSIS_WIDTH = 640
 COAST_SECONDS = 1.5  # a face stays "present" this long without detections (head turned, occluded)
 SWITCH_COST = 0.6  # evidence-seconds a new speaker needs before the camera changes person
+STAY_MARGIN = 0.08  # evidence-seconds a trailing candidate must clear the switch floor by to still count as
+# running its own turn; without this, once it is pinned exactly to "leader - SWITCH_COST" (normal while it
+# has no evidence at all), a single later noisy, inconclusive tie can be enough to re-attach it to that
+# floor, letting a real switch much further on get traced all the way back to that first, unearned touch
 ABSENT_COST = 2.5  # per second, for "following" a face that is not in the picture
 MIN_TURN = 0.8  # seconds; shorter speaker turns are interruptions and keep the previous speaker
 DEADZONE = 0.14  # fraction of the crop width the speaker may drift before the camera re-centres
@@ -640,7 +644,7 @@ def choose_speakers(
         for f in range(1, m):
             best = int(np.argmax(dp))
             switch = dp[best] - SWITCH_COST
-            back[:, f] = np.where(dp >= switch, stay_idx, best)
+            back[:, f] = np.where(dp >= switch + STAY_MARGIN, stay_idx, best)
             dp = np.maximum(dp, switch) + score[:, f]
         path = [int(np.argmax(dp))]
         for f in range(m - 1, 0, -1):
