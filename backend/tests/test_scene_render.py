@@ -157,6 +157,37 @@ def test_render_scenes_raises_when_nothing_is_renderable(tmp_path, clip_a):
         render_scenes(scenes, {}, tmp_path / "out.mp4", tmp_path / "thumb.jpg", tmp_path / "work")
 
 
+def test_render_scenes_wraps_a_long_caption_without_overflowing_the_frame(tmp_path, clip_a):
+    # The exact sentence that overflowed the 1080px frame (clipped at both edges) before this wrap/shrink
+    # fix - a plain scene_planner sentence, nothing contrived.
+    long_text = "De oceaan is nog grotendeels onontdekt."
+    scenes = _scenes(1, seconds=2.0, text=long_text)
+    out = tmp_path / "out.mp4"
+    render_scenes(scenes, {0: clip_a}, out, tmp_path / "thumb.jpg", tmp_path / "work")
+
+    png = tmp_path / "long_caption_frame.png"
+    ffmpeg.extract_frame(out, 1.0, png)
+    frame = cv2.imread(str(png))
+    assert frame is not None
+    h, w = frame.shape[:2]
+    gray = frame.mean(axis=2)
+    value = frame.max(axis=2)
+
+    # A caption box is genuinely present (clip_a is a solid, far-from-black 0x4060A0 fill, so any clearly
+    # dark pixels can only be the caption's backing box).
+    assert (gray < 60).mean() > 0.03
+    # ...and some caption text is burned in along with it (same bright/dark-row heuristic as _caption_near).
+    bright = (value > 200).mean(axis=1)
+    dark = (gray < 60).mean(axis=1)
+    assert np.minimum(bright, dark).max() > 0.05
+
+    # The whole point of wrapping/shrinking rather than letting the line run off-frame: the box must stay
+    # within the margin on both sides, at every row, not just touch down somewhere in the middle - so
+    # neither the very first nor the very last column should show the box's near-black fill anywhere.
+    assert not (gray[:, 0] < 60).any(), "caption box reaches the left frame edge"
+    assert not (gray[:, w - 1] < 60).any(), "caption box reaches the right frame edge"
+
+
 def test_render_scenes_mixes_in_background_music(tmp_path, clip_a, music_file):
     scenes = _scenes(1, seconds=2.0)
     meta = render_scenes(

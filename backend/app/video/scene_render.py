@@ -28,7 +28,11 @@ log = logging.getLogger(__name__)
 
 OUT_W, OUT_H, FPS = 1080, 1920, 30
 CAPTION_FONT = "Poppins ExtraBold"
+CAPTION_FONT_METRICS = "Poppins-ExtraBold.metrics.json"  # advance-width table for CAPTION_FONT, see app.video.captions
 CAPTION_SIZE = 86  # smaller than the word-synced CapCut captions (whole phrases run longer)
+CAPTION_MARGIN_X = 60  # keep in sync with the ASS style's MarginL/MarginR below
+CAPTION_MAX_LINES = 3  # a whole-phrase caption wraps rather than overflowing the frame; beyond this it shrinks instead
+CAPTION_MIN_SIZE = 48  # never shrink a caption past this, even if a single word alone would still overflow
 DEFAULT_CAPTION_Y = 0.78
 DEFAULT_CAPTION_COLOR = "#FFFFFF"
 
@@ -47,6 +51,97 @@ def _escape_ass_text(text: str) -> str:
     return text.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", " ").strip()
 
 
+class _CaptionFont:
+    """Just enough of ``app.video.captions``'s own ``_Font`` (advance-width lookup from a precomputed
+    metrics table) to measure this module's caption text - built directly rather than via that module's
+    ``_font(style: CaptionStyle)``, which needs a dozen unrelated styling fields this caller has no use for."""
+
+    def __init__(self, fontsize: float):
+        # the one thing actually worth reusing from app.video.captions: its precomputed metrics table
+        from app.video.captions import _font_metrics
+
+        m = _font_metrics(CAPTION_FONT_METRICS)
+        upm = m["units_per_em"]
+        self._advances = m["advances"]
+        self._default = m["default_advance"]
+        self._upm = upm
+        self.em = fontsize * upm / (m["win_ascent"] + m["win_descent"])
+
+    def width(self, text: str) -> float:
+        return sum(self._advances.get(c, self._default) for c in text) / self._upm * self.em
+
+
+def _fits_in_lines(widths: list[float], space: float, max_width: float, max_lines: int) -> bool:
+    """Whether these word widths, kept in order, can be greedily packed onto at most ``max_lines`` lines
+    none wider than ``max_width``. Greedy packing (fill a line until the next word would overflow it,
+    then start a new one) is optimal for this yes/no question, which is what makes the binary search in
+    ``_fit_caption_lines`` below valid: feasibility is monotonic in ``max_width``."""
+    lines, cur = 1, 0.0
+    for w in widths:
+        nxt = w if cur == 0.0 else cur + space + w
+        if nxt > max_width:
+            lines += 1
+            if lines > max_lines:
+                return False
+            cur = w
+            if cur > max_width:
+                return False  # this single word alone is already too wide - no line count helps
+        else:
+            cur = nxt
+    return True
+
+
+def _pack_lines(words: list[str], widths: list[float], space: float, max_width: float) -> list[list[str]]:
+    """Greedily packs words onto lines no wider than ``max_width`` (assumes the caller already knows this
+    is achievable, e.g. via ``_fits_in_lines`` above)."""
+    lines: list[list[str]] = [[]]
+    cur = 0.0
+    for word, w in zip(words, widths, strict=True):
+        nxt = w if cur == 0.0 else cur + space + w
+        if nxt > max_width and lines[-1]:
+            lines.append([])
+            cur = w
+        else:
+            cur = nxt
+        lines[-1].append(word)
+    return lines
+
+
+def _fit_caption_lines(
+    words: list[str], font: _CaptionFont, max_width: float, max_lines: int
+) -> tuple[list[list[str]], float]:
+    """Wraps ``words`` onto as few lines as possible (at most ``max_lines``) so no line exceeds
+    ``max_width`` at the font's current size - trying 1 line first, so an ordinary short caption is
+    rendered exactly as before. For each line count, binary-searches the minimum achievable max-line-width
+    (feasibility is monotonic in the width cap, so this finds the optimal packing, not just *a* greedy one).
+    If even ``max_lines`` lines can't fit the words at this size - a long sentence, or one very long word -
+    returns that ``max_lines``-line packing together with a <1.0 scale the caller should shrink the font
+    size by so its widest line fits; the word groupings stay the same at the smaller size (shrinking only
+    scales every width by the same factor, so it never changes which words belong on which line)."""
+    space = font.width(" ")
+    widths = [font.width(w) for w in words]
+    natural = sum(widths) + space * max(0, len(words) - 1)
+    best: tuple[int, float] | None = None
+    for n in range(1, max_lines + 1):
+        lo, hi = max(widths, default=0.0), natural
+        if _fits_in_lines(widths, space, lo, n):
+            hi = lo  # the widest single word is already the best any arrangement can do at this line count
+        else:
+            while hi - lo > 1.0:
+                mid = (lo + hi) / 2
+                if _fits_in_lines(widths, space, mid, n):
+                    hi = mid
+                else:
+                    lo = mid
+        if hi <= max_width:
+            return _pack_lines(words, widths, space, hi), 1.0
+        best = (n, hi)
+    n, widest_at_n = best  # type: ignore[misc]  # max_lines >= 1 so the loop always runs at least once
+    lines = _pack_lines(words, widths, space, widest_at_n)
+    widest = max((sum(font.width(w) for w in ln) + space * max(0, len(ln) - 1) for ln in lines), default=0.0)
+    return lines, (max_width / widest if widest > 0 else 1.0)
+
+
 def scene_caption_ass(
     text: str, *, y_fraction: float, dominant_color: str, accent_colors: list[str], accent_index: int, duration: float
 ) -> str:
@@ -54,6 +149,11 @@ def scene_caption_ass(
     no transcript to time word-by-word against at script stage). The last word is drawn in an accent
     colour when the reference style measured any, cycling by ``accent_index`` so consecutive scenes don't
     repeat the same accent - the same convention the "rolling_headline" preset already uses.
+
+    Wraps onto up to ``CAPTION_MAX_LINES`` lines (each at most ``OUT_W - 2*CAPTION_MARGIN_X`` wide, mirroring
+    the frame margin the single-line version always had) rather than running a long sentence off either
+    edge of the frame, and shrinks the font, down to ``CAPTION_MIN_SIZE``, for the rare sentence that still
+    would not fit even at ``CAPTION_MAX_LINES``.
 
     Drawn on a solid, semi-opaque backing plate (ASS ``BorderStyle=3``) rather than outline-only text:
     legible over any footage, not just a plain background - and, being an actual filled block rather than
@@ -65,12 +165,22 @@ def scene_caption_ass(
     if not words:
         words = ["..."]
     main = ass_color(dominant_color or DEFAULT_CAPTION_COLOR)
-    y = int(round(max(0.06, min(0.94, y_fraction)) * OUT_H))
+
+    max_width = OUT_W - 2 * CAPTION_MARGIN_X
+    lines, scale = _fit_caption_lines(words, _CaptionFont(CAPTION_SIZE), max_width, CAPTION_MAX_LINES)
+    fontsize = max(CAPTION_MIN_SIZE, round(CAPTION_SIZE * scale))
+
     if len(words) > 1 and accent_colors:
         accent = ass_color(accent_colors[accent_index % len(accent_colors)])
-        body = " ".join(words[:-1]) + f" {{\\c{accent}}}" + words[-1]
-    else:
-        body = " ".join(words)
+        lines = [*lines[:-1], [*lines[-1][:-1], f"{{\\c{accent}}}{lines[-1][-1]}"]]
+    body = "\\N".join(" ".join(line) for line in lines)
+
+    # \an5\pos centres the whole (possibly multi-line) block on (x, y): keep that centre far enough from
+    # the top/bottom edges that a taller, multi-line block still stays fully on-frame.
+    line_height = fontsize * 1.25
+    half_block = line_height * len(lines) / 2
+    y = int(round(max(0.06, min(0.94, y_fraction)) * OUT_H))
+    y = int(max(half_block + 20, min(OUT_H - half_block - 20, y)))
 
     def ts(t: float) -> str:
         return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
@@ -84,8 +194,8 @@ def scene_caption_ass(
         # BackColour its fill - a solid, clearly-dark plate behind the whole line (not per-word boxes), so
         # it reads clearly against any footage behind it. Padding is kept tight (not a thick outline's
         # worth) so the box hugs the text rather than wasting most of its area on empty margin.
-        f"Style: S,{CAPTION_FONT},{CAPTION_SIZE},{main},{main},&H00000000,&H18000000,-1,0,0,0,100,100,0,0,3,"
-        "8,2,5,60,60,0,1\n\n"
+        f"Style: S,{CAPTION_FONT},{fontsize},{main},{main},&H00000000,&H18000000,-1,0,0,0,100,100,0,0,3,"
+        f"8,2,5,{CAPTION_MARGIN_X},{CAPTION_MARGIN_X},0,1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
         f"Dialogue: 0,{ts(0.0)},{ts(max(0.1, duration))},S,,0,0,0,,{{\\an5\\pos({OUT_W // 2},{y})}}{body}\n"
     )
