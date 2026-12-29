@@ -156,6 +156,7 @@ def handle_analyze_video(ctx: JobContext) -> str:
                 category=p.category,
                 tags=p.sources,
                 emphasis_words=p.emphasis_words,
+                banner_phrases=p.banner_phrases,
                 flags=p.flags,
                 viral_score=p.viral_score,
                 scores=p.scores,
@@ -243,6 +244,8 @@ def handle_render_clip(ctx: JobContext) -> str:
                 caption_preset=clip.caption_preset or rs.clips.caption_preset,
                 layout=clip.layout or rs.clips.layout,
                 emphasis=clip.emphasis_words,
+                banner_phrases=clip.banner_phrases,
+                headline_tagline=rs.clips.headline_tagline,
                 title=clip.title if rs.clips.add_hook_title else None,
                 scene_cuts=cuts,
                 captions=clip.captions,
@@ -353,6 +356,12 @@ def handle_render_edit(ctx: JobContext) -> str:
     return run_edit_job(ctx)
 
 
+def handle_generate_video(ctx: JobContext) -> str:
+    from app.services.generation import run_generation_job  # script -> scenes -> footage -> styled render
+
+    return run_generation_job(ctx)
+
+
 HANDLERS = {
     JobType.SCAN_CREATOR: handle_scan_creator,
     JobType.ANALYZE_VIDEO: handle_analyze_video,
@@ -360,5 +369,6 @@ HANDLERS = {
     JobType.TRAIN_MODEL: handle_train_model,
     JobType.IMPORT_MEDIA: handle_import_media,
     JobType.RENDER_EDIT: handle_render_edit,
+    JobType.GENERATE_VIDEO: handle_generate_video,
 }
 

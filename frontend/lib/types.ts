@@ -197,6 +197,7 @@ export interface Clip {
   words?: [number, number, string][];
   segments?: [number, number][];
   emphasis_words?: string[];
+  banner_phrases?: string[];
   signals?: Record<string, unknown>;
   score_breakdown?: Record<string, unknown>;
   render_meta?: Record<string, unknown>;
@@ -308,6 +309,7 @@ export interface SettingsPayload {
       caption_preset: string;
       layout: string;
       add_hook_title: boolean;
+      headline_tagline: string;
     };
     discovery: {
       auto_scan: boolean;
@@ -440,6 +442,110 @@ export interface AutoEdit {
   plan: EditPlan | null;
   sources: EditSource[];
   result: { duration: number | null; shots: number | null; effects: string[] | null; music: string | null; style: string | null };
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+// --- Generate (topic/script + reference style -> AI video) ------------------------------------------
+export interface CaptionBandProfile {
+  band: string; // "none" if no persistent caption band was detected
+  y_fraction: number;
+  frame_coverage: number;
+  dominant_color: string;
+  accent_colors: string[];
+}
+
+export interface StyleProfile {
+  width: number;
+  height: number;
+  fps: number;
+  duration: number;
+  aspect_ratio: number;
+  cuts_per_minute: number;
+  avg_shot_seconds: number;
+  mean_saturation: number;
+  mean_brightness: number;
+  warmth: number;
+  contrast: number;
+  motion: "static" | "subtle" | "dynamic";
+  motion_intensity: number;
+  captions: CaptionBandProfile;
+  audio_mean_db: number;
+  audio_dynamic_range: number;
+  audio_silence_ratio: number;
+  frames_analyzed: number;
+  seconds_analyzed: number;
+}
+
+export interface ReferenceStyle {
+  id: number;
+  name: string;
+  source_video_id: number | null;
+  source_filename: string | null;
+  profile: StyleProfile;
+  render_params: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export type FootageSourceName = "pexels" | "pixabay" | "wikimedia";
+
+export interface FootageClip {
+  source: FootageSourceName;
+  source_id: string;
+  query: string;
+  page_url: string;
+  download_url: string;
+  preview_url: string | null;
+  license: string;
+  credit: string | null;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  orientation: "portrait" | "landscape" | "unknown";
+}
+
+export interface ScriptScene {
+  index: number;
+  text: string;
+  estimated_seconds: number;
+  footage_query: string;
+  footage: FootageClip | null;
+  footage_error: string | null;
+}
+
+export interface GenerationResult {
+  duration: number;
+  scenes_rendered: number;
+  scenes_skipped_no_footage: number;
+  scenes_skipped_unreadable: number;
+  music: string | null;
+  color_filter: string | null;
+  captioned: boolean;
+  voiceover: boolean;
+  width: number;
+  height: number;
+  fps: number;
+}
+
+export interface Generation {
+  id: number;
+  topic: string;
+  script: string;
+  reference_style_id: number | null;
+  orientation: "portrait" | "landscape";
+  target_seconds: number | null;
+  music: boolean;
+  status: "queued" | "planning" | "rendering" | "ready" | "failed";
+  error: string | null;
+  version: number;
+  progress: number;
+  stage: string | null; // already a human-readable (Dutch) message, not a keyword - see app.api.generations
+  video_url: string | null;
+  thumbnail_url: string | null;
+  download_url: string | null;
+  scenes: ScriptScene[];
+  result: GenerationResult | null;
   created_at: string | null;
   updated_at: string | null;
 }

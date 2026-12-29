@@ -25,6 +25,14 @@ const SECRET_INFO: Record<string, { label: string; hint: ReactNode }> = {
     label: "Anthropic API key (optioneel)",
     hint: "Alleen nodig als je Claude wilt i.p.v. OpenAI (console.anthropic.com). Let op: Anthropic kan niet transcriberen.",
   },
+  pexels_api_key: {
+    label: "Pexels API key (gratis, voor stock-footage)",
+    hint: <>pexels.com/api → Get Started. Gratis, geen creditcard nodig. Wordt gebruikt om automatisch bijpassende stockvideo&apos;s te vinden.</>,
+  },
+  pixabay_api_key: {
+    label: "Pixabay API key (gratis, voor stock-footage)",
+    hint: <>pixabay.com/api/docs → account maken → key staat bovenaan de docs-pagina. Gratis, geen creditcard nodig.</>,
+  },
 };
 
 const QUALITY_INFO: Record<string, { label: string; hint: string }> = {
@@ -165,12 +173,38 @@ function PresetPreview({ preset, active, onClick }: { preset: string; active: bo
         IK HEB <span className="rounded-[2px] bg-[#28A7F0] px-[3px] py-px">ALLES</span>
       </span>
     ),
+    keyword_banner: (
+      <span className={cx("text-[11px] font-extrabold tracking-tight text-white", outline)}>
+        IK HEB <span className="rounded-[2px] bg-[#28A7F0] px-[3px] py-px">ALLES</span>
+      </span>
+    ),
+    rolling_headline: null,
     none: <span className="text-[10px] text-white/60">geen captions</span>,
   }[preset];
   return (
     <button type="button" onClick={onClick} className={cx("space-y-2 rounded-xl border p-2 text-left transition", active ? "border-fire/60 bg-fire/5" : "border-line hover:border-line-2")}>
       <div className="relative flex aspect-[9/16] items-end justify-center overflow-hidden rounded-lg bg-gradient-to-br from-[#3a2f52] via-[#1e2a3d] to-[#122018] pb-[30%]">
         <div className="absolute top-[18%] left-1/2 size-10 -translate-x-1/2 rounded-full bg-[#d9b59b]/70" />
+        {preset === "keyword_banner" && (
+          <span className={cx("absolute top-[46%] left-1/2 -translate-x-1/2 -translate-y-1/2 text-center text-[13px] font-extrabold tracking-tight text-white", outline)}>
+            DOESN&apos;T REALLY
+            <br />
+            <span className="relative">
+              CARE
+              <span className="absolute inset-x-[-6%] -bottom-1 h-[3px] rounded-full bg-[#FF3B30]" />
+            </span>
+          </span>
+        )}
+        {preset === "rolling_headline" && (
+          <span className="absolute top-[46%] left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5 text-center">
+            <span className={cx("text-[13px] font-extrabold tracking-tight text-white", outline)}>
+              MAKES A <span className="text-[#F2901E]">KILL</span>
+            </span>
+            <span className={cx("text-[9px] font-extrabold tracking-tight text-white", outline)}>
+              FAINT <span className="text-[#FF3B30]">SIGNALS</span>
+            </span>
+          </span>
+        )}
         {text}
       </div>
       <p className="text-[11px] font-medium text-ink-2">{PRESET_LABELS[preset]}</p>
@@ -363,6 +397,9 @@ function SettingsForm({ data, mutate }: { data: SettingsPayload; mutate: (p: Set
           </Field>
           <Toggle checked={s.clips.remove_silences} onChange={(v) => update("clips", { remove_silences: v })} label="Dode lucht verwijderen (jump cuts)" hint="Korte clips met hoger tempo houden kijkers langer vast." />
           <Toggle checked={s.clips.add_hook_title} onChange={(v) => update("clips", { add_hook_title: v })} label="Hook-titel in beeld (eerste 3 sec)" hint="Brandt de AI-titel bovenin de eerste seconden in." />
+          <Field label="Vaste regel onder de headline" hint="Alleen voor de preset 'Rolling headline'. Staat ongewijzigd op elke clip, bijv. je kanaalnaam of tagline. Leeg = geen tweede regel.">
+            <Input maxLength={40} placeholder="bijv. FAINT SIGNALS" value={s.clips.headline_tagline} onChange={(e) => update("clips", { headline_tagline: e.target.value })} />
+          </Field>
         </div>
       </Card>
 

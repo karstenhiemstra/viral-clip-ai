@@ -82,6 +82,7 @@ class ClipPlan:
     category: str
     flags: list[str]
     emphasis_words: list[str]
+    banner_phrases: list[str]
     sources: list[str]
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -345,6 +346,7 @@ def analyze_video(
                 category=category,
                 flags=flags,
                 emphasis_words=emphasis_from_text(text, ev.get("emphasis_words") or []),
+                banner_phrases=list(ev.get("banner_phrases") or [])[:3],
                 sources=sorted(c.sources),
                 extra={
                     "first_seconds": ev.get("first_seconds"),

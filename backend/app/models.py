@@ -82,10 +82,19 @@ class JobType:
     TRAIN_MODEL = "train_model"
     IMPORT_MEDIA = "import_media"
     RENDER_EDIT = "render_edit"
+    GENERATE_VIDEO = "generate_video"
 
 
 class EditStatus:
     QUEUED = "queued"
+    RENDERING = "rendering"
+    READY = "ready"
+    FAILED = "failed"
+
+
+class GenerationStatus:
+    QUEUED = "queued"
+    PLANNING = "planning"  # writing the script (if needed) and picking footage per scene
     RENDERING = "rendering"
     READY = "ready"
     FAILED = "failed"
@@ -241,6 +250,9 @@ class Clip(Base):
     category: Mapped[str | None] = mapped_column(String(32), index=True)
     tags: Mapped[list[str]] = mapped_column(JSONType, default=list)
     emphasis_words: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Up to 3 short, verbatim quotes from the clip for the "keyword_banner" caption preset (see
+    # app.video.captions.banner_events); empty for clips analysed before this field, or in heuristic mode.
+    banner_phrases: Mapped[list[str]] = mapped_column(JSONType, default=list)
     flags: Mapped[list[str]] = mapped_column(JSONType, default=list)
 
     viral_score: Mapped[float] = mapped_column(Float, index=True)
@@ -388,6 +400,64 @@ class ScoringModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class FootageSource:
+    PEXELS = "pexels"
+    PIXABAY = "pixabay"
+    WIKIMEDIA = "wikimedia"
+    ALL = (PEXELS, PIXABAY, WIKIMEDIA)
+
+
+class SourcedFootage(Base):
+    """Provenance ledger for auto-sourced b-roll (app.services.footage): one row per distinct asset ever
+    returned by a search, kept even after the cached file is deleted. ``used_count``/``last_used_at`` let
+    scene footage-selection (app.ai.scene_planner) prefer clips that have not already been used elsewhere in
+    the same generation, and the (source, source_id) uniqueness means a repeat search never re-downloads or
+    re-licenses an asset we already have on file."""
+
+    __tablename__ = "sourced_footage"
+    __table_args__ = (UniqueConstraint("source", "source_id", name="uq_sourced_footage_source_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(16), index=True)  # FootageSource.*
+    source_id: Mapped[str] = mapped_column(String(200))  # the provider's own id (Commons: the File: title)
+    query: Mapped[str] = mapped_column(String(300), default="")  # search query that most recently found it
+    page_url: Mapped[str] = mapped_column(String(600), default="")  # link back to the source - required for credit
+    download_url: Mapped[str] = mapped_column(String(1000), default="")
+    preview_url: Mapped[str | None] = mapped_column(String(1000))
+    license: Mapped[str] = mapped_column(String(160), default="")
+    credit: Mapped[str | None] = mapped_column(String(300))  # "Jane Doe" / "Jane Doe (Pexels)" / Commons author
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    duration: Mapped[float | None] = mapped_column(Float)
+
+    storage_key: Mapped[str | None] = mapped_column(String(500))  # set once the file is cached locally
+    bytes: Mapped[int | None] = mapped_column(Integer)
+    used_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class ReferenceStyle(Base):
+    """A reference video's extracted editing style (app.video.style_analysis): the measured
+    ``StyleProfile`` plus the numeric render parameters derived from it, stored once so later generations
+    can reuse the same style without re-analyzing the reference. ``source_video_id`` links back to the
+    uploaded reference when there is one (null if the reference was analyzed in place without being kept
+    as a ``Video`` row)."""
+
+    __tablename__ = "reference_styles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default="")  # user-given label, e.g. "Odd Dude style"
+    source_video_id: Mapped[int | None] = mapped_column(ForeignKey("videos.id", ondelete="SET NULL"), index=True)
+    source_filename: Mapped[str] = mapped_column(String(300), default="")
+    profile: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # StyleProfile.to_dict()
+    render_params: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # style_analysis.to_render_params()
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class Edit(Base):
     """An Auto Edit: a short edit made locally (ffmpeg) from a prompt and the user's own footage."""
 
@@ -406,6 +476,37 @@ class Edit(Base):
     source_video_ids: Mapped[list[int]] = mapped_column(JSONType, default=list)
     plan: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
     status: Mapped[str] = mapped_column(String(16), default=EditStatus.QUEUED, index=True)
+    error: Mapped[str | None] = mapped_column(Text)
+    job_id: Mapped[int | None] = mapped_column(Integer)
+    render_key: Mapped[str | None] = mapped_column(String(500))
+    thumbnail_key: Mapped[str | None] = mapped_column(String(500))
+    render_meta: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class Generation(Base):
+    """A full "generate from topic/script + reference style" run - the end-to-end pipeline that ties
+    together ``app.ai.script_writer`` (topic -> script, optional), ``app.ai.scene_planner`` (script ->
+    scenes with a licensed stock-footage clip each) and ``app.video.scene_render`` (scenes -> one styled,
+    rendered 9:16 video). Unlike ``Edit``, which cuts the user's own uploaded footage, a Generation's
+    footage is auto-sourced per scene; unlike a one-shot script call, a Generation is a durable, resumable
+    job (same status machine and queue as ``Edit``) because scene footage-selection and rendering both take
+    real wall-clock time and can fail independently of each other."""
+
+    __tablename__ = "generations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic: Mapped[str] = mapped_column(String(300), default="")  # set when the script itself was AI-written
+    script: Mapped[str] = mapped_column(Text, default="")  # always set once planning succeeds (given or generated)
+    reference_style_id: Mapped[int | None] = mapped_column(ForeignKey("reference_styles.id", ondelete="SET NULL"), index=True)
+    orientation: Mapped[str] = mapped_column(String(16), default="portrait")
+    target_seconds: Mapped[float | None] = mapped_column(Float)  # None = use the reference style's shot_seconds, or 3.0
+    music: Mapped[bool] = mapped_column(Boolean, default=True)
+    seed: Mapped[int] = mapped_column(Integer, default=1)
+    version: Mapped[int] = mapped_column(Integer, default=1)  # +1 on every (re)generate
+    scenes: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)  # [ScriptScene.to_dict(), ...]
+    status: Mapped[str] = mapped_column(String(16), default=GenerationStatus.QUEUED, index=True)
     error: Mapped[str | None] = mapped_column(Text)
     job_id: Mapped[int | None] = mapped_column(Integer)
     render_key: Mapped[str | None] = mapped_column(String(500))
