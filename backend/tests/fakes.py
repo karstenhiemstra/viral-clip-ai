@@ -55,6 +55,17 @@ class FakeLLM:
                 idx, text = int(m.group(1)), m.group(2)
                 queries.append({"id": idx, "query": f"stock footage {text.split()[0].lower()}"})
             return LLMResult({"queries": queries}, usage)
+        if schema_name == "script":
+            topic = user.split("TOPIC:", 1)[-1].strip() or "dit onderwerp"
+            lines = [
+                f"Wist je dat {topic} je leven kan veranderen?",
+                f"De meeste mensen weten dit niet over {topic}.",
+                "Maar daar komt verandering in.",
+                f"Hier is wat je moet weten over {topic}.",
+                "En dit is waarom het belangrijk is.",
+                "Probeer het vandaag nog zelf.",
+            ]
+            return LLMResult({"script": "\n".join(lines)}, usage)
         return LLMResult({}, usage)
 
     def embed(self, texts):
