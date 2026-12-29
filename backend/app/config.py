@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_base_url: str = ""
     anthropic_api_key: str = ""
+    # Stock-footage auto-sourcing (app.services.footage). Wikimedia Commons needs no key.
+    pexels_api_key: str = ""
+    pixabay_api_key: str = ""
 
     # --- AI defaults (overridable from Settings page) -------------------------
     llm_provider: str = "auto"  # auto | openai | anthropic | heuristic

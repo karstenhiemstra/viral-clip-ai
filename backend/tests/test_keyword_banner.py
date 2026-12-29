@@ -48,9 +48,22 @@ def test_banner_phrase_not_spoken_verbatim_is_skipped_silently():
 def test_two_banners_never_overlap_and_keep_clip_order():
     words = _words()
     events = banner_events(words, ["perform surgery", "orcas can"], y=1459)
-    starts = sorted(e for e in events if ",Cap," in e)
+    starts = sorted(e for e in events if ",Banner," in e)
     # "orcas can" is spoken first even though it was requested second: banners follow the clip, not the list.
     assert "ORCAS" in starts[0]
+
+
+def test_banner_text_has_its_own_bigger_declared_font_size():
+    # Regression: the banner text used to be tagged with the running captions' own "Cap" ASS style, so its
+    # bigger BANNER_SIZE only affected layout math (line-wrap width), never the actually rendered glyph size
+    # (ASS/libass sizes a Dialogue line from its *named Style's* declared Fontsize, not from any metrics used
+    # to position it) - the banner silently rendered at the same size as the running captions. Fixed by
+    # giving the banner text its own "Banner" style, declared at BANNER_SIZE.
+    from app.video.captions import BANNER_SIZE, CAPCUT
+
+    ass = build_ass(_words(), "keyword_banner", y=1459, banner_phrases=["doesn't really care"])
+    assert f"Style: Banner,{CAPCUT.font},{BANNER_SIZE}," in ass
+    assert all(e.split(",")[3] == "Banner" for e in _banner_cap_events(ass))
 
 
 def test_heuristic_fallback_without_an_ai_key_still_produces_a_matchable_phrase():

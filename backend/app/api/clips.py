@@ -40,7 +40,7 @@ class FeedbackIn(BaseModel):
 class ClipUpdate(BaseModel):
     start_time: float | None = Field(None, ge=0)
     end_time: float | None = Field(None, ge=0)
-    caption_preset: Literal["capcut", "keyword_banner", "none", "bold_white", "dynamic", "minimal"] | None = None
+    caption_preset: Literal["capcut", "keyword_banner", "rolling_headline", "none", "bold_white", "dynamic", "minimal"] | None = None
     layout: Literal["auto", "face", "center", "fit_blur", "split"] | None = None
     title: str | None = Field(None, max_length=300)
     published: bool | None = None
@@ -257,7 +257,7 @@ def preview_captions(clip_id: int, body: CaptionsIn, db: Session = Depends(get_d
             [(float(w[0]), float(w[1]), str(w[2])) for w in clip.words or []],
             tmp / "preview.mp4", tmp / "preview.jpg",
             caption_preset=_preset(db, clip), layout=clip.layout or rs.clips.layout, emphasis=clip.emphasis_words,
-            banner_phrases=clip.banner_phrases,
+            banner_phrases=clip.banner_phrases, headline_tagline=rs.clips.headline_tagline,
             title=clip.title if rs.clips.add_hook_title else None,
             captions=cues, plan=plan, fast=True,
         )
