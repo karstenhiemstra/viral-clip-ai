@@ -161,12 +161,13 @@ export const STAGE_LABELS: Record<string, { label: string; hint: string }> = {
 export const PRESET_LABELS: Record<string, string> = {
   capcut: "CapCut (blauwe highlight)",
   keyword_banner: "Keyword-banner (viral clip-stijl)",
+  rolling_headline: "Rolling headline (podcast-clip stijl)",
   none: "Geen captions",
 };
 
 /** Older clips/settings ("dynamic", "bold_white", "minimal") render with the CapCut style now. */
 export const presetValue = (p: string | null | undefined): string =>
-  p === "none" || p === "keyword_banner" ? p : "capcut";
+  p === "none" || p === "keyword_banner" || p === "rolling_headline" ? p : "capcut";
 
 export const LAYOUT_LABELS: Record<string, string> = {
   auto: "Automatisch",

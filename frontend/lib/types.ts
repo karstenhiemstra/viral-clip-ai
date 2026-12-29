@@ -309,6 +309,7 @@ export interface SettingsPayload {
       caption_preset: string;
       layout: string;
       add_hook_title: boolean;
+      headline_tagline: string;
     };
     discovery: {
       auto_scan: boolean;

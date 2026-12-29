@@ -245,6 +245,7 @@ def handle_render_clip(ctx: JobContext) -> str:
                 layout=clip.layout or rs.clips.layout,
                 emphasis=clip.emphasis_words,
                 banner_phrases=clip.banner_phrases,
+                headline_tagline=rs.clips.headline_tagline,
                 title=clip.title if rs.clips.add_hook_title else None,
                 scene_cuts=cuts,
                 captions=clip.captions,

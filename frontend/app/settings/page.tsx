@@ -170,6 +170,7 @@ function PresetPreview({ preset, active, onClick }: { preset: string; active: bo
         IK HEB <span className="rounded-[2px] bg-[#28A7F0] px-[3px] py-px">ALLES</span>
       </span>
     ),
+    rolling_headline: null,
     none: <span className="text-[10px] text-white/60">geen captions</span>,
   }[preset];
   return (
@@ -183,6 +184,16 @@ function PresetPreview({ preset, active, onClick }: { preset: string; active: bo
             <span className="relative">
               CARE
               <span className="absolute inset-x-[-6%] -bottom-1 h-[3px] rounded-full bg-[#FF3B30]" />
+            </span>
+          </span>
+        )}
+        {preset === "rolling_headline" && (
+          <span className="absolute top-[46%] left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5 text-center">
+            <span className={cx("text-[13px] font-extrabold tracking-tight text-white", outline)}>
+              MAKES A <span className="text-[#F2901E]">KILL</span>
+            </span>
+            <span className={cx("text-[9px] font-extrabold tracking-tight text-white", outline)}>
+              FAINT <span className="text-[#FF3B30]">SIGNALS</span>
             </span>
           </span>
         )}
@@ -378,6 +389,9 @@ function SettingsForm({ data, mutate }: { data: SettingsPayload; mutate: (p: Set
           </Field>
           <Toggle checked={s.clips.remove_silences} onChange={(v) => update("clips", { remove_silences: v })} label="Dode lucht verwijderen (jump cuts)" hint="Korte clips met hoger tempo houden kijkers langer vast." />
           <Toggle checked={s.clips.add_hook_title} onChange={(v) => update("clips", { add_hook_title: v })} label="Hook-titel in beeld (eerste 3 sec)" hint="Brandt de AI-titel bovenin de eerste seconden in." />
+          <Field label="Vaste regel onder de headline" hint="Alleen voor de preset 'Rolling headline'. Staat ongewijzigd op elke clip, bijv. je kanaalnaam of tagline. Leeg = geen tweede regel.">
+            <Input maxLength={40} placeholder="bijv. FAINT SIGNALS" value={s.clips.headline_tagline} onChange={(e) => update("clips", { headline_tagline: e.target.value })} />
+          </Field>
         </div>
       </Card>
 

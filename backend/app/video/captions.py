@@ -15,6 +15,16 @@ Forrest Galante on orcas): bold white UPPERCASE, black outline, with its last wo
 rounded, coloured highlighter bar - the "payoff word" of the phrase. It never overlaps the running
 captions in time or on-screen, and never stacks two banners at once (``banner_events``).
 
+The "rolling_headline" preset is a different, complete caption look (no per-word CapCut boxes at all),
+after a second viral "podcast clip" template (an interview supercut, e.g. channel "Odd Dude"): a short
+(2-3 word) phrase of whatever is being said right now sits big, bold, centred and UPPERCASE, and is simply
+replaced by the next phrase as the speech moves on - it never highlights one word at a time, it rolls over
+phrase by phrase. One word per phrase - whichever is one of the clip's own ``emphasis_words`` - is drawn in
+a solid accent colour instead of white, cycling through a small palette so two highlighted phrases in a row
+are never the same colour. Underneath it, a second, smaller line stays on screen completely unchanged for
+the whole clip (e.g. the channel's own tag/branding) - never derived from the speech - with its own last
+word always in the accent colour (``rolling_headline_events``).
+
 libass cannot draw a box behind one word of a line, so every word is its own event, placed with the
 font's advance widths (``assets/fonts/Poppins-ExtraBold.metrics.json``), and the box is a vector drawing
 at exactly that place - text and box always line up.
@@ -107,6 +117,24 @@ BANNER_Y = 0.46  # vertical centre, fraction of frame height - above the running
 BANNER_MAX_LINE_WIDTH = 0.86
 BANNER_HOLD_SECONDS = 1.1  # minimum time a banner stays on screen, even for a very short phrase
 BANNER_GAP_SECONDS = 0.15  # never two banners back-to-back with no breathing room
+
+# "rolling_headline" preset: the clip's ONLY captions (replaces the CapCut word boxes, not an overlay on
+# top of them). Two always-on lines, "Headline" (the rolling phrase) and "Tag" (the static line).
+ROLLING_HEADLINE = "rolling_headline"
+HEADLINE_FONT = CAPCUT.font
+HEADLINE_METRICS = CAPCUT.metrics
+HEADLINE_SIZE = 140  # a little bigger than the running CapCut captions (130)
+HEADLINE_Y = 0.46  # vertical centre of the two-line block, fraction of frame height
+HEADLINE_MAX_LINE_WIDTH = 0.88
+HEADLINE_MAX_WORDS = 3  # a phrase is at most this many words before it rolls over to the next one
+HEADLINE_MAX_CHARS = 20
+HEADLINE_MIN_SECONDS = 0.9  # a phrase is shown at least this long, even if it is spoken faster
+HEADLINE_GAP = 0.038  # vertical gap headline -> tag line, fraction of frame height
+TAGLINE_SIZE = 86  # smaller than the headline, like the reference's static sub-line
+TAGLINE_COLOR = "#FF3B30"  # the tag line's own last word is always this colour
+# One word per phrase (an "emphasis" word, see ``app.ai.evaluator``) is drawn in one of these instead of
+# white, cycling in this order so consecutive highlighted phrases are never the same colour.
+HEADLINE_ACCENTS = ("#FFD400", "#F2901E", "#A078F0", "#2E9BFF", "#FF3B30")
 
 
 def get_style(preset: str | None) -> CaptionStyle | None:
@@ -294,7 +322,7 @@ def banner_events(words: list[CaptionWord], phrases: list[str], y: int) -> list[
                 continue
             fs = f"\\fscx{round(scale * 100)}\\fscy{round(scale * 100)}" if scale < 1 else ""
             pos_y = cy + font.cap_shift * scale
-            events.append(f"Dialogue: 3,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{{\\an5\\pos({cx:.1f},{pos_y:.1f}){fs}}}{_escape(txt)}")
+            events.append(f"Dialogue: 3,{_ts(start)},{_ts(end)},Banner,,0,0,0,,{{\\an5\\pos({cx:.1f},{pos_y:.1f}){fs}}}{_escape(txt)}")
             if i == len(span) - 1:  # the payoff word: a short highlighter stroke under it, like the reference
                 bar_h = max(8, font.cap * 0.13 * scale)
                 bar_y = cy + font.cap * (0.58 * scale) + style.outline
@@ -303,6 +331,86 @@ def banner_events(words: list[CaptionWord], phrases: list[str], y: int) -> list[
                     f"Dialogue: 2,{_ts(start)},{_ts(end)},Box,,0,0,0,,"
                     f"{_box(cx - bar_w / 2, bar_y, bar_w, bar_h, bar_h / 2, color=BANNER_COLOR)}"
                 )
+    return events
+
+
+def _headline_chunks(words: list[CaptionWord], max_words: int, max_chars: int) -> list[list[CaptionWord]]:
+    """Words -> short speech-timed phrases for the rolling headline (same breaking rules as the running
+    captions, ``group_words``, just shorter): a new phrase starts at ``max_words`` words, ``max_chars``
+    characters, a pause over 0.45s, or after sentence punctuation - never splitting a word."""
+    groups: list[list[CaptionWord]] = []
+    cur: list[CaptionWord] = []
+    for w in words:
+        if cur:
+            chars = sum(len(x.text) + 1 for x in cur) + len(w.text)
+            gap = w.start - cur[-1].end
+            if len(cur) >= max_words or chars > max_chars or gap > 0.45 or _FINAL_PUNCT.search(cur[-1].text):
+                groups.append(cur)
+                cur = []
+        cur.append(w)
+    if cur:
+        groups.append(cur)
+    return groups
+
+
+def rolling_headline_events(
+    words: list[CaptionWord], emphasis: list[str], tagline: str | None, y: int, duration: float,
+) -> list[str]:
+    """ASS events for the ``rolling_headline`` preset: the clip's only captions. A short phrase of the
+    current speech (``_headline_chunks``) sits big and centred, one phrase at a time; the first word in it
+    that is also one of the clip's own ``emphasis`` words (already verified against the clip's text, see
+    ``app.ai.evaluator.emphasis_from_text``) is drawn in a solid accent colour, cycling through
+    ``HEADLINE_ACCENTS`` - never guessed, never on a word that was not actually flagged. ``tagline``: a
+    short, completely static line shown under it for the whole clip, its last word always in
+    ``TAGLINE_COLOR``; skipped entirely when there is none configured."""
+    emph = {_norm_token(w) for w in emphasis}
+    style = CaptionStyle(
+        name="headline", font=HEADLINE_FONT, metrics=HEADLINE_METRICS, size=HEADLINE_SIZE, color=CAPCUT.color,
+        outline_color=CAPCUT.outline_color, outline=CAPCUT.outline + 1, shadow=CAPCUT.shadow,
+        shadow_color=CAPCUT.shadow_color, shadow_alpha=CAPCUT.shadow_alpha, box_color="#000000", box_pad_x=0,
+        box_height=1, box_radius=0, uppercase=True, max_words=HEADLINE_MAX_WORDS, max_chars=HEADLINE_MAX_CHARS,
+        max_line_width=HEADLINE_MAX_LINE_WIDTH, word_gap=CAPCUT.word_gap, line_gap=16, y=y / PLAY_H,
+    )
+    font = _font(style)
+    chunks = _headline_chunks(words, HEADLINE_MAX_WORDS, HEADLINE_MAX_CHARS)
+    events: list[str] = []
+    accent_i = 0
+    for ci, chunk in enumerate(chunks):
+        start = chunk[0].start
+        nxt = chunks[ci + 1][0].start if ci + 1 < len(chunks) else chunk[-1].end + HEADLINE_MIN_SECONDS
+        end = max(start + HEADLINE_MIN_SECONDS, min(chunk[-1].end + 0.2, nxt))
+        texts = [_display_text(w, style) for w in chunk]
+        places = _layout(texts, style, font, y)
+        accent_idx = next((i for i, w in enumerate(chunk) if _norm_token(w.text) in emph), None)
+        color = HEADLINE_ACCENTS[accent_i % len(HEADLINE_ACCENTS)] if accent_idx is not None else None
+        if color:
+            accent_i += 1
+        for i, (txt, (cx, cy, _width, scale)) in enumerate(zip(texts, places, strict=True)):
+            if not txt:
+                continue
+            fs = f"\\fscx{round(scale * 100)}\\fscy{round(scale * 100)}" if scale < 1 else ""
+            tag = f"\\1c{_ass_fill(color)}" if i == accent_idx and color else ""
+            pos_y = cy + font.cap_shift * scale
+            events.append(f"Dialogue: 1,{_ts(start)},{_ts(end)},Headline,,0,0,0,,{{\\an5\\pos({cx:.1f},{pos_y:.1f}){fs}{tag}}}{_escape(txt)}")
+
+    tag_words = [t for t in (tagline or "").upper().split() if t]
+    if tag_words:
+        tag_style = CaptionStyle(
+            name="tag", font=HEADLINE_FONT, metrics=HEADLINE_METRICS, size=TAGLINE_SIZE, color=CAPCUT.color,
+            outline_color=CAPCUT.outline_color, outline=CAPCUT.outline, shadow=CAPCUT.shadow,
+            shadow_color=CAPCUT.shadow_color, shadow_alpha=CAPCUT.shadow_alpha, box_color="#000000", box_pad_x=0,
+            box_height=1, box_radius=0, uppercase=True, max_words=len(tag_words), max_chars=999,
+            max_line_width=HEADLINE_MAX_LINE_WIDTH, word_gap=CAPCUT.word_gap, line_gap=0,
+            y=(y + HEADLINE_GAP * PLAY_H) / PLAY_H,
+        )
+        tfont = _font(tag_style)
+        ty = y + int(HEADLINE_GAP * PLAY_H)
+        places = _layout(tag_words, tag_style, tfont, ty)
+        for i, (txt, (cx, cy, _width, scale)) in enumerate(zip(tag_words, places, strict=True)):
+            fs = f"\\fscx{round(scale * 100)}\\fscy{round(scale * 100)}" if scale < 1 else ""
+            tag = f"\\1c{_ass_fill(TAGLINE_COLOR)}" if i == len(tag_words) - 1 else ""
+            pos_y = cy + tfont.cap_shift * scale
+            events.append(f"Dialogue: 1,{_ts(0)},{_ts(duration)},Tag,,0,0,0,,{{\\an5\\pos({cx:.1f},{pos_y:.1f}){fs}{tag}}}{_escape(txt)}")
     return events
 
 
@@ -371,12 +479,18 @@ def build_ass(
     groups: list[list[CaptionWord]] | None = None,
     title_y: int | None = None,
     banner_phrases: list[str] | None = None,
+    duration: float | None = None,
+    headline_tagline: str | None = None,
 ) -> str:
     """ASS subtitles in the CapCut style. ``groups`` (from ``cues_to_groups``): captions edited by the user,
-    shown exactly at their own times; otherwise ``words`` are grouped automatically. ``emphasis`` is accepted
-    for compatibility; the template has no extra word colours. ``banner_phrases``: with ``preset ==
-    "keyword_banner"``, short verbatim quotes from the clip to also show as a big mid-frame banner (see
-    ``banner_events``); ignored for every other preset."""
+    shown exactly at their own times; otherwise ``words`` are grouped automatically. ``emphasis``: the
+    clip's own emphasis words - a no-op here except for ``preset == "rolling_headline"`` (every other preset
+    draws no extra word colours). ``banner_phrases``: with ``preset == "keyword_banner"``, short verbatim
+    quotes from the clip to also show as a big mid-frame banner (see ``banner_events``). ``duration``: the
+    clip's total length, needed only to time ``headline_tagline``'s static line for ``"rolling_headline"``
+    (falls back to the last word's end time when not given). Both are ignored for every other preset; for
+    ``"rolling_headline"`` itself the normal per-word CapCut boxes are skipped entirely - see module
+    docstring."""
     style = get_style(preset) or CAPCUT
     font = _font(style)
     shadow = ass_color(style.shadow_color, style.shadow_alpha)
@@ -393,37 +507,41 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Cap,{style.font},{style.size},{ass_color(style.color)},{ass_color(style.color)},{ass_color(style.outline_color)},{shadow},{-1 if style.bold else 0},0,0,0,100,100,0,0,1,{style.outline},{style.shadow},5,0,0,0,1
 Style: Box,{style.font},{style.size},{ass_color(style.box_color)},{ass_color(style.box_color)},{ass_color(style.box_color)},{ass_color(style.box_color)},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: Title,{style.font},64,{ass_color('#111111')},{ass_color('#111111')},{ass_color('#FFFFFF')},{ass_color('#FFFFFF', 0)},{-1 if style.bold else 0},0,0,0,100,100,0,0,3,18,0,5,80,80,0,1
+Style: Banner,{BANNER_FONT},{BANNER_SIZE},{ass_color(CAPCUT.color)},{ass_color(CAPCUT.color)},{ass_color(CAPCUT.outline_color)},{ass_color(CAPCUT.shadow_color, CAPCUT.shadow_alpha)},0,0,0,0,100,100,0,0,1,{CAPCUT.outline + 1},{CAPCUT.shadow},5,0,0,0,1
+Style: Headline,{HEADLINE_FONT},{HEADLINE_SIZE},{ass_color(CAPCUT.color)},{ass_color(CAPCUT.color)},{ass_color(CAPCUT.outline_color)},{ass_color(CAPCUT.shadow_color, CAPCUT.shadow_alpha)},0,0,0,0,100,100,0,0,1,{CAPCUT.outline + 1},{CAPCUT.shadow},5,0,0,0,1
+Style: Tag,{HEADLINE_FONT},{TAGLINE_SIZE},{ass_color(CAPCUT.color)},{ass_color(CAPCUT.color)},{ass_color(CAPCUT.outline_color)},{ass_color(CAPCUT.shadow_color, CAPCUT.shadow_alpha)},0,0,0,0,100,100,0,0,1,{CAPCUT.outline},{CAPCUT.shadow},5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     events: list[str] = []
-    exact = groups is not None
-    if groups is None:
-        groups = group_words(words, style)
-    for gi, group in enumerate(groups):
-        g_start = group[0].start
-        g_end = group[-1].end if exact else _group_end(groups, gi)
-        texts = [_display_text(w, style) for w in group]
-        if style.label:
-            lines = _label_lines([t for t in texts if t], style, font)
-            events += _label_events(lines, g_start, g_end, style, font, y) if lines else []
-            continue
-        places = _layout(texts, style, font, y)
-        for i, (w, txt, (cx, cy, width, scale)) in enumerate(zip(group, texts, places, strict=True)):
-            if not txt:
+    if preset != ROLLING_HEADLINE:
+        exact = groups is not None
+        if groups is None:
+            groups = group_words(words, style)
+        for gi, group in enumerate(groups):
+            g_start = group[0].start
+            g_end = group[-1].end if exact else _group_end(groups, gi)
+            texts = [_display_text(w, style) for w in group]
+            if style.label:
+                lines = _label_lines([t for t in texts if t], style, font)
+                events += _label_events(lines, g_start, g_end, style, font, y) if lines else []
                 continue
-            fs = f"\\fscx{round(scale * 100)}\\fscy{round(scale * 100)}" if scale < 1 else ""
-            pos_y = cy + font.cap_shift * scale
-            events.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,0,0,0,,{{\\an5\\pos({cx:.1f},{pos_y:.1f}){fs}}}{_escape(txt)}")
-            # the spoken word sits on the box, from when it is said until the next word starts
-            s = g_start if i == 0 else w.start
-            e = group[i + 1].start if i + 1 < len(group) else g_end
-            if e - s < 0.04:
-                continue
-            bw = width + 2 * style.box_pad_x * font.em * scale
-            bh = font.cap * style.box_height * scale
-            events.append(f"Dialogue: 0,{_ts(s)},{_ts(e)},Box,,0,0,0,,{_box(cx - bw / 2, cy - bh / 2, bw, bh, style.box_radius)}")
+            places = _layout(texts, style, font, y)
+            for i, (w, txt, (cx, cy, width, scale)) in enumerate(zip(group, texts, places, strict=True)):
+                if not txt:
+                    continue
+                fs = f"\\fscx{round(scale * 100)}\\fscy{round(scale * 100)}" if scale < 1 else ""
+                pos_y = cy + font.cap_shift * scale
+                events.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,0,0,0,,{{\\an5\\pos({cx:.1f},{pos_y:.1f}){fs}}}{_escape(txt)}")
+                # the spoken word sits on the box, from when it is said until the next word starts
+                s = g_start if i == 0 else w.start
+                e = group[i + 1].start if i + 1 < len(group) else g_end
+                if e - s < 0.04:
+                    continue
+                bw = width + 2 * style.box_pad_x * font.em * scale
+                bh = font.cap * style.box_height * scale
+                events.append(f"Dialogue: 0,{_ts(s)},{_ts(e)},Box,,0,0,0,,{_box(cx - bw / 2, cy - bh / 2, bw, bh, style.box_radius)}")
 
     if title:
         ty = int(PLAY_H * 0.16) if title_y is None else title_y
@@ -431,6 +549,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         events.append(f"Dialogue: 2,{_ts(0)},{_ts(title_duration)},Title,,0,0,0,,{tpos}{_escape(title[:70])}")
     if preset == KEYWORD_BANNER and banner_phrases and words:
         events += banner_events(words, banner_phrases, int(PLAY_H * BANNER_Y))
+    if preset == ROLLING_HEADLINE and words:
+        clip_duration = duration if duration is not None else words[-1].end
+        events += rolling_headline_events(words, emphasis or [], headline_tagline, int(PLAY_H * HEADLINE_Y), clip_duration)
     return header + "\n".join(events) + "\n"
 
 

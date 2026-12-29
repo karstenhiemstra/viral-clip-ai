@@ -111,6 +111,7 @@ def render_clip(
     layout: str = "auto",
     emphasis: list[str] | None = None,
     banner_phrases: list[str] | None = None,
+    headline_tagline: str | None = None,
     title: str | None = None,
     scene_cuts: list[float] | None = None,
     captions: list[dict] | None = None,
@@ -180,6 +181,8 @@ def render_clip(
             ass_text = build_ass(
                 cap_words, style_key, y=y, emphasis=emphasis, title=title, groups=groups, title_y=title_y,
                 banner_phrases=banner_phrases if caption_preset == "keyword_banner" else None,
+                duration=out_duration,
+                headline_tagline=headline_tagline if caption_preset == "rolling_headline" else None,
             )
             ass_path = tmpdir / "captions.ass"
             ass_path.write_text(ass_text, encoding="utf-8")
