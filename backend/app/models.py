@@ -391,6 +391,45 @@ class ScoringModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class FootageSource:
+    PEXELS = "pexels"
+    PIXABAY = "pixabay"
+    WIKIMEDIA = "wikimedia"
+    ALL = (PEXELS, PIXABAY, WIKIMEDIA)
+
+
+class SourcedFootage(Base):
+    """Provenance ledger for auto-sourced b-roll (app.services.footage): one row per distinct asset ever
+    returned by a search, kept even after the cached file is deleted. ``used_count``/``last_used_at`` let
+    scene footage-selection (app.services.scenes) prefer clips that have not already been used elsewhere in
+    the same generation, and the (source, source_id) uniqueness means a repeat search never re-downloads or
+    re-licenses an asset we already have on file."""
+
+    __tablename__ = "sourced_footage"
+    __table_args__ = (UniqueConstraint("source", "source_id", name="uq_sourced_footage_source_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(16), index=True)  # FootageSource.*
+    source_id: Mapped[str] = mapped_column(String(200))  # the provider's own id (Commons: the File: title)
+    query: Mapped[str] = mapped_column(String(300), default="")  # search query that most recently found it
+    page_url: Mapped[str] = mapped_column(String(600), default="")  # link back to the source - required for credit
+    download_url: Mapped[str] = mapped_column(String(1000), default="")
+    preview_url: Mapped[str | None] = mapped_column(String(1000))
+    license: Mapped[str] = mapped_column(String(160), default="")
+    credit: Mapped[str | None] = mapped_column(String(300))  # "Jane Doe" / "Jane Doe (Pexels)" / Commons author
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    duration: Mapped[float | None] = mapped_column(Float)
+
+    storage_key: Mapped[str | None] = mapped_column(String(500))  # set once the file is cached locally
+    bytes: Mapped[int | None] = mapped_column(Integer)
+    used_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class Edit(Base):
     """An Auto Edit: a short edit made locally (ffmpeg) from a prompt and the user's own footage."""
 

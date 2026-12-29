@@ -45,11 +45,12 @@ def db(tmp_path):
 
 @pytest.fixture(autouse=True)
 def _offline_key_checks(monkeypatch):
-    """Saving a key triggers a live connection test; tests never talk to YouTube/OpenAI/Anthropic."""
+    """Saving a key triggers a live connection test; tests never talk to YouTube/OpenAI/Anthropic/Pexels/Pixabay."""
     import app.api.settings as settings_api
 
     monkeypatch.setattr(settings_api, "_check_youtube", lambda key: (key == "good-youtube-key", "De YouTube API key is ongeldig of verkeerd gekopieerd."))
     monkeypatch.setattr(settings_api, "_check_llm", lambda db, name, key: (key.startswith("sk-good"), "Ongeldige OPENAI_API_KEY."))
+    monkeypatch.setattr(settings_api, "_check_footage_source", lambda name, key: (key.startswith("good-"), "Ongeldige key."))
 
 
 @pytest.fixture()

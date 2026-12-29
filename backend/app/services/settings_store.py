@@ -158,7 +158,7 @@ class RuntimeSettings(BaseModel):
 
 
 SECTIONS = tuple(RuntimeSettings.model_fields.keys())
-SECRET_NAMES = ("youtube_api_key", "openai_api_key", "anthropic_api_key")
+SECRET_NAMES = ("youtube_api_key", "openai_api_key", "anthropic_api_key", "pexels_api_key", "pixabay_api_key")
 
 
 def _env_ai_defaults() -> dict[str, Any]:

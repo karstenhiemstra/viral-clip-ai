@@ -25,6 +25,14 @@ const SECRET_INFO: Record<string, { label: string; hint: ReactNode }> = {
     label: "Anthropic API key (optioneel)",
     hint: "Alleen nodig als je Claude wilt i.p.v. OpenAI (console.anthropic.com). Let op: Anthropic kan niet transcriberen.",
   },
+  pexels_api_key: {
+    label: "Pexels API key (gratis, voor stock-footage)",
+    hint: <>pexels.com/api → Get Started. Gratis, geen creditcard nodig. Wordt gebruikt om automatisch bijpassende stockvideo&apos;s te vinden.</>,
+  },
+  pixabay_api_key: {
+    label: "Pixabay API key (gratis, voor stock-footage)",
+    hint: <>pixabay.com/api/docs → account maken → key staat bovenaan de docs-pagina. Gratis, geen creditcard nodig.</>,
+  },
 };
 
 const QUALITY_INFO: Record<string, { label: string; hint: string }> = {
