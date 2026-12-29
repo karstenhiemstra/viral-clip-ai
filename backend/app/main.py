@@ -12,7 +12,20 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import clips, creators, edits, footage, insights, jobs, media, settings, styles, videos
+from app.api import (
+    clips,
+    creators,
+    edits,
+    footage,
+    generations,
+    insights,
+    jobs,
+    media,
+    scenes,
+    settings,
+    styles,
+    videos,
+)
 from app.api.deps import require_auth
 from app.config import get_settings
 from app.video import ffmpeg
@@ -54,7 +67,7 @@ def create_app() -> FastAPI:
         return {"ok": True, "version": __version__, "ffmpeg": ffmpeg.available()}
 
     protected = [Depends(require_auth)]
-    for module in (creators, videos, jobs, clips, edits, insights, settings, media, footage, styles):
+    for module in (creators, videos, jobs, clips, edits, insights, settings, media, footage, styles, scenes, generations):
         app.include_router(module.router, dependencies=protected)
     return app
 
