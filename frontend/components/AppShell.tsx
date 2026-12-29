@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, Film, Flame, LayoutDashboard, ListOrdered, Menu, Scissors, Settings, Users, Wand2, X } from "lucide-react";
+import { ChartColumn, Film, Flame, LayoutDashboard, ListOrdered, Menu, Scissors, Settings, Sparkles, Users, Wand2, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
@@ -15,6 +15,7 @@ const NAV = [
   { href: "/queue", label: "Analysis Queue", icon: ListOrdered, badge: "queue" as const },
   { href: "/clips", label: "Clips", icon: Scissors },
   { href: "/edit", label: "Auto Edit", icon: Wand2 },
+  { href: "/generate", label: "AI Generator", icon: Sparkles },
   { href: "/analytics", label: "Analytics", icon: ChartColumn },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

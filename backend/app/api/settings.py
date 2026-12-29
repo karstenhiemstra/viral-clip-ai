@@ -13,7 +13,7 @@ from app.ai.scoring import DIMENSIONS, LABELS_NL, STAGES
 from app.ai.transcription import TranscriptionError, get_transcriber
 from app.config import get_settings, openai_base_url
 from app.db import get_db, get_engine
-from app.services import queue
+from app.services import footage, queue
 from app.services.settings_store import (
     CAPTION_PRESETS,
     DEFAULT_STAGE_WEIGHTS,
@@ -35,8 +35,13 @@ from app.video import ffmpeg
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
+SECRET_NAME_TYPE = Literal[
+    "youtube_api_key", "openai_api_key", "anthropic_api_key", "pexels_api_key", "pixabay_api_key"
+]
+
+
 class SecretIn(BaseModel):
-    name: Literal["youtube_api_key", "openai_api_key", "anthropic_api_key"]
+    name: SECRET_NAME_TYPE
     value: str | None = None
 
 
@@ -139,7 +144,7 @@ def save_secret(body: SecretIn, db: Session = Depends(get_db)):
 
 
 @router.post("/secrets/{name}/test")
-def test_secret(name: Literal["youtube_api_key", "openai_api_key", "anthropic_api_key"], db: Session = Depends(get_db)):
+def test_secret(name: SECRET_NAME_TYPE, db: Session = Depends(get_db)):
     result = check_secret(db, name)
     return {**result, "settings": _payload(db)}
 
@@ -154,6 +159,8 @@ def check_secret(db: Session, name: str) -> dict[str, Any]:
         return {"ok": False, "message": "Nog geen key ingevuld."}
     if name == "youtube_api_key":
         ok, message = _check_youtube(value)
+    elif name in ("pexels_api_key", "pixabay_api_key"):
+        ok, message = _check_footage_source(name, value)
     else:
         ok, message = _check_llm(db, name, value)
     record_secret_check(db, name, ok, message)
@@ -172,6 +179,11 @@ def _check_youtube(key: str) -> tuple[bool, str]:
     except Exception as e:  # network trouble, proxy, ...
         return False, f"YouTube is niet bereikbaar vanaf deze computer ({type(e).__name__}). Controleer je internetverbinding."
     return True, "Verbonden met de YouTube Data API."
+
+
+def _check_footage_source(name: str, key: str) -> tuple[bool, str]:
+    source = "pexels" if name == "pexels_api_key" else "pixabay"
+    return footage.check_key(source, key)
 
 
 def _check_llm(db: Session, name: str, key: str) -> tuple[bool, str]:
